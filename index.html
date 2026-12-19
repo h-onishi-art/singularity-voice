@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Singularity VOICE v2 // 共鳴チェッカー</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background-color: #070a10;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    overflow-x: hidden;
+    padding: 14px 16px 24px;
+  }
+  header {
+    text-align: center;
+    margin-bottom: 6px;
+  }
+  .subtitle {
+    font-size: 11px;
+    letter-spacing: 2px;
+    color: #00ffcc;
+    font-weight: 700;
+  }
+
+  /* スコア＆ピーク表示エリア */
+  .score-panel {
+    width: 100%;
+    max-width: 420px;
+    background: #0f1522;
+    border: 1px solid #1f2937;
+    border-radius: 16px;
+    padding: 12px 16px;
+    margin-bottom: 10px;
+    transition: border-color 0.25s, box-shadow 0.25s;
+  }
+  .score-panel.hit {
+    border-color: #ffd11a;
+    box-shadow: 0 0 22px rgba(255, 209, 26, 0.35);
+  }
+  .score-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .score-main {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+  }
+  #score-val {
+    font-size: 46px;
+    font-weight: 800;
+    line-height: 1;
+    color: #00ffcc;
+    transition: color 0.3s;
+    font-variant-numeric: tabular-nums;
+  }
+  #score-unit {
+    font-size: 16px;
+    font-weight: 600;
+    color: #94a3b8;
+  }
+  .peak-box {
+    text-align: right;
+  }
+  .peak-label {
+    font-size: 10px;
+    color: #94a3b8;
+    letter-spacing: 0.5px;
+  }
+  #peak-val {
+    font-size: 20px;
+    font-weight: 700;
+    color: #ffd11a;
+    font-variant-numeric: tabular-nums;
+  }
+  #delta-badge {
+    display: inline-block;
+    margin-left: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.15);
+    color: #94a3b8;
+    vertical-align: middle;
+  }
+  #delta-badge.up {
+    background: rgba(0, 255, 204, 0.18);
+    color: #00ffcc;
+  }
+  #delta-badge.down {
+    background: rgba(255, 102, 102, 0.15);
+    color: #ff8080;
+  }
+
+  /* 相対ゲージ＋ピークマーカー */
+  .gauge-track {
+    position: relative;
+    width: 100%;
+    height: 12px;
+    background: #1a2335;
+    border-radius: 999px;
+    margin: 10px 0 8px;
+    overflow: visible;
+  }
+  .gauge-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: #00ffcc;
+    transition: width 0.28s ease-out, background-color 0.3s;
+  }
+  .gauge-baseline {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    width: 2px;
+    background: rgba(255, 255, 255, 0.5);
+    left: 50%;
+  }
+  .gauge-peak {
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    width: 4px;
+    background: #ffd11a;
+    border-radius: 2px;
+    box-shadow: 0 0 8px rgba(255, 209, 26, 0.8);
+    left: 0%;
+    transition: left 0.15s ease-out;
+  }
+  #rank-comment {
+    font-size: 13px;
+    font-weight: 600;
+    color: #f1f5f9;
+    min-height: 20px;
+    text-align: center;
+  }
+
+  /* キャンバス */
+  .canvas-container {
+    position: relative;
+    width: 100%;
+    max-width: 420px;
+    aspect-ratio: 1 / 1;
+    background: radial-gradient(circle at center, #101827 0%, #070a10 75%);
+    border: 2px solid #1f2937;
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    transition: border-color 0.25s, box-shadow 0.25s;
+  }
+  .canvas-container.hit {
+    border-color: #ffd11a;
+    box-shadow: 0 0 28px rgba(255, 209, 26, 0.45);
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .hit-toast {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%) scale(0.95);
+    background: rgba(255, 209, 26, 0.92);
+    color: #05080f;
+    font-size: 13px;
+    font-weight: 800;
+    padding: 5px 14px;
+    border-radius: 999px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s, transform 0.25s;
+    white-space: nowrap;
+  }
+  .hit-toast.show {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+  .guide-badge {
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(255,255,255,0.1);
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 11px;
+    color: #94a3b8;
+    white-space: nowrap;
+  }
+
+  /* コントロール */
+  .controls {
+    width: 100%;
+    max-width: 420px;
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .btn-row {
+    display: flex;
+    gap: 8px;
+  }
+  button, .file-label {
+    width: 100%;
+    padding: 13px;
+    border-radius: 12px;
+    border: none;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    text-align: center;
+    transition: transform 0.1s, opacity 0.2s;
+  }
+  button:active, .file-label:active { transform: scale(0.98); }
+  #mic-btn {
+    background: linear-gradient(135deg, #00ffcc 0%, #00b8ff 100%);
+    color: #05080f;
+    box-shadow: 0 4px 15px rgba(0, 255, 204, 0.25);
+  }
+  #mic-btn.active {
+    background: linear-gradient(135deg, #ff4d6d 0%, #ff758f 100%);
+    color: #ffffff;
+  }
+  #calib-btn {
+    background: #1e293b;
+    color: #e2e8f0;
+    border: 1px solid #334155;
+    font-size: 12px;
+    padding: 11px;
+  }
+  .file-label {
+    background: #161f30;
+    color: #e2e8f0;
+    border: 1px solid #2d3748;
+    display: block;
+    font-size: 13px;
+    padding: 12px;
+  }
+  input[type="file"] { display: none; }
+  audio {
+    width: 100%;
+    margin-top: 2px;
+    height: 36px;
+    display: none;
+  }
+  .tips {
+    width: 100%;
+    max-width: 420px;
+    margin-top: 12px;
+    background: #0f1522;
+    border-radius: 12px;
+    padding: 11px 13px;
+    font-size: 12px;
+    line-height: 1.55;
+    color: #94a3b8;
+    border-left: 3px solid #ffd11a;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="subtitle">SINGULARITY VOICE v2 // 認知最適化版</div>
+</header>
+
+<div class="score-panel" id="score-panel">
+  <div class="score-top">
+    <div class="score-main">
+      <span id="score-val">--.-</span>
+      <span id="score-unit">点</span>
+      <span id="delta-badge">基準待ち</span>
+    </div>
+    <div class="peak-box">
+      <div class="peak-label">直近5秒ベスト</div>
+      <div id="peak-val">--.-</div>
+    </div>
+  </div>
+
+  <div class="gauge-track">
+    <div class="gauge-fill" id="gauge-fill"></div>
+    <div class="gauge-baseline" id="gauge-baseline" title="今日の基準"></div>
+    <div class="gauge-peak" id="gauge-peak" title="直近ベスト"></div>
+  </div>
+
+  <div id="rank-comment">マイクを押すか録音ファイルを選んでね</div>
+</div>
+
+<div class="canvas-container" id="canvas-container">
+  <canvas id="ringCanvas" width="600" height="600"></canvas>
+  <div class="hit-toast" id="hit-toast">✨ 今の響き、当たり！</div>
+  <div class="guide-badge">金色の針＝さっきの最高点 ／ 白線＝今日の基準</div>
+</div>
+
+<div class="controls">
+  <button id="mic-btn">🎤 リアルタイムマイク計測スタート</button>
+  <div class="btn-row">
+    <button id="calib-btn">🎯 今の声を「今日の基準」にリセット</button>
+  </div>
+  <label class="file-label">
+    📁 録音ファイル(.m4a / .wav)を読み込んで再生
+    <input type="file" id="audio-file" accept="audio/*">
+  </label>
+  <audio id="audio-player" controls></audio>
+</div>
+
+<div class="tips">
+  <strong>💡 ラクに見るコツ：</strong><br>
+  歌っている最中は画面を凝視しなくてOK。一息ついたときに<strong>「金色の針（直近5秒ベスト）」</strong>と<strong>「基準比（＋○点）」</strong>を見て、少し上がったときの喉や鼻の感覚だけを覚えていこう。
+</div>
+
+<script>
+const canvas = document.getElementById('ringCanvas');
+const ctx = canvas.getContext('2d');
+const scorePanel = document.getElementById('score-panel');
+const canvasContainer = document.getElementById('canvas-container');
+const hitToast = document.getElementById('hit-toast');
+const scoreVal = document.getElementById('score-val');
+const deltaBadge = document.getElementById('delta-badge');
+const peakVal = document.getElementById('peak-val');
+const gaugeFill = document.getElementById('gauge-fill');
+const gaugeBaseline = document.getElementById('gauge-baseline');
+const gaugePeak = document.getElementById('gauge-peak');
+const rankComment = document.getElementById('rank-comment');
+const micBtn = document.getElementById('mic-btn');
+const calibBtn = document.getElementById('calib-btn');
+const fileInput = document.getElementById('audio-file');
+const audioPlayer = document.getElementById('audio-player');
+
+let audioCtx = null;
+let analyser = null;
+let micStream = null;
+let fileSource = null;
+let animId = null;
+let isMicRunning = false;
+let rotationAngle = 0;
+
+// 人間認知向けの状態管理
+let smoothScore = 0;           // ゆっくり動く表示用スコア
+let lastTextUpdate = 0;        // テキスト更新の間引きタイマー
+let peakScore = 0;             // 直近5秒の最高点
+let peakTime = 0;              // 最高点を記録した時刻
+let baselineScore = null;      // 今日の基準スコア
+let calibSamples = [];         // 自動キャリブレーション用
+let hitStreakStart = 0;        // 当たり判定の継続タイマー
+let toastHideTimer = null;
+
+function initAudioContext() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  if (!analyser) {
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.72; // 内部スムージングを強化
+  }
+}
+
+function resetStats() {
+  smoothScore = 0;
+  peakScore = 0;
+  peakTime = 0;
+  baselineScore = null;
+  calibSamples = [];
+  hitStreakStart = 0;
+  deltaBadge.textContent = "基準計測中…";
+  deltaBadge.className = "";
+  peakVal.textContent = "--.-";
+  gaugeFill.style.width = "0%";
+  gaugePeak.style.left = "0%";
+  gaugeBaseline.style.left = "50%";
+}
+
+function estimateTau(timeData) {
+  const len = 250;
+  let r0 = 0;
+  for (let i = 0; i < len; i++) r0 += timeData[i] * timeData[i];
+  if (r0 < 1e-6) return 12;
+  for (let lag = 4; lag < len; lag++) {
+    let r = 0;
+    for (let i = 0; i < len; i++) r += timeData[i] * timeData[i + lag];
+    if (r <= 0) return lag;
+  }
+  return 12;
+}
+
+function computeResonance(timeData, freqData) {
+  let sumSq = 0;
+  for (let i = 0; i < timeData.length; i++) sumSq += timeData[i] * timeData[i];
+  const rms = Math.sqrt(sumSq / timeData.length);
+  if (rms < 0.012) return null;
+
+  const tau = estimateTau(timeData);
+  const periodApprox = tau * 4;
+  let diffSum = 0;
+  let normSum = 0;
+  const checkLen = Math.min(400, timeData.length - periodApprox);
+  for (let i = 0; i < checkLen; i++) {
+    const d = timeData[i] - timeData[i + periodApprox];
+    diffSum += d * d;
+    normSum += timeData[i] * timeData[i];
+  }
+  const orbitStability = Math.max(0, 1 - Math.sqrt(diffSum / (normSum + 1e-8)));
+
+  let totalEnergy = 0;
+  const bins = [];
+  const maxBin = Math.min(180, freqData.length);
+  for (let i = 2; i < maxBin; i++) {
+    const mag = Math.pow(10, freqData[i] / 20);
+    bins.push(mag);
+    totalEnergy += mag;
+  }
+  bins.sort((a, b) => b - a);
+  let topEnergy = 0;
+  for (let i = 0; i < 8; i++) topEnergy += (bins[i] || 0);
+  const harmonicPurity = Math.min(1, (topEnergy / (totalEnergy + 1e-8)) * 1.45);
+
+  const raw = (orbitStability * 0.55 + harmonicPurity * 0.45) * 105;
+  return Math.min(99.8, Math.max(30.0, raw));
+}
+
+function getFeedback(score, delta) {
+  if (delta !== null && delta >= 8) {
+    return { text: "ナイス！基準よりしっかり響きが乗っている", color: "#ffd11a" };
+  }
+  if (score >= 82) return { text: "Sランク：体全体が楽器になって共鳴中！", color: "#00ffcc" };
+  if (score >= 70) return { text: "Aランク：鼻腔に抜けてツヤが出ている", color: "#4dff88" };
+  if (score >= 56) return { text: "Bランク：あと少し！鼻の付け根へ集めよう", color: "#ffd11a" };
+  return { text: "Cランク：喉に力みあり。ハミングで戻そう", color: "#ff6666" };
+}
+
+function triggerHitEffect() {
+  scorePanel.classList.add('hit');
+  canvasContainer.classList.add('hit');
+  hitToast.classList.add('show');
+  clearTimeout(toastHideTimer);
+  toastHideTimer = setTimeout(() => {
+    scorePanel.classList.remove('hit');
+    canvasContainer.classList.remove('hit');
+    hitToast.classList.remove('show');
+  }, 1100);
+}
+
+function renderLoop(now) {
+  animId = requestAnimationFrame(renderLoop);
+
+  const timeData = new Float32Array(analyser.fftSize);
+  const freqData = new Float32Array(analyser.frequencyBinCount);
+  analyser.getFloatTimeDomainData(timeData);
+  analyser.getFloatFrequencyData(freqData);
+
+  // 残像を長めに残して、軌道の安定度を見やすくする
+  ctx.fillStyle = "rgba(7, 10, 16, 0.18)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const currentScore = computeResonance(timeData, freqData);
+  const cx = canvas.width / 2;
+  const cy = canvas.height / 2;
+
+  if (currentScore === null) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, 90, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    hitStreakStart = 0;
+
+    // 無音になっても5秒間はピーク値を保持し続ける
+    if (now - peakTime > 5000 && peakScore > 0) {
+      peakScore = Math.max(0, peakScore - 0.5);
+      peakVal.textContent = peakScore > 30 ? peakScore.toFixed(1) : "--.-";
+      gaugePeak.style.left = `${Math.max(0, Math.min(100, peakScore))}%`;
+    }
+    return;
+  }
+
+  // 時間方向のローパスフィルタ（粘性を上げてブレを抑制）
+  smoothScore = smoothScore === 0 ? currentScore : smoothScore * 0.90 + currentScore * 0.10;
+
+  // 最初の約2秒間（60フレーム分）を自動で「今日の基準」に
+  if (baselineScore === null) {
+    calibSamples.push(smoothScore);
+    if (calibSamples.length >= 60) {
+      const sum = calibSamples.reduce((a, b) => a + b, 0);
+      baselineScore = sum / calibSamples.length;
+      gaugeBaseline.style.left = `${Math.max(5, Math.min(95, baselineScore))}%`;
+    }
+  }
+
+  // 直近5秒のピークホールド更新
+  if (smoothScore >= peakScore || now - peakTime > 5000) {
+    peakScore = smoothScore;
+    peakTime = now;
+  }
+
+  const delta = baselineScore !== null ? smoothScore - baselineScore : null;
+
+  // 基準より+8点以上が0.35秒続いたら「当たり！」を発火
+  if (delta !== null && delta >= 8) {
+    if (hitStreakStart === 0) hitStreakStart = now;
+    if (now - hitStreakStart > 350) {
+      triggerHitEffect();
+      hitStreakStart = now + 2000; // 連続発火を防ぐクールダウン
+    }
+  } else {
+    hitStreakStart = 0;
+  }
+
+  const fb = getFeedback(smoothScore, delta);
+
+  // 数値とテキストの更新は0.35秒ごとに間引く（人間が読める速度）
+  if (now - lastTextUpdate > 350) {
+    lastTextUpdate = now;
+    scoreVal.textContent = smoothScore.toFixed(1);
+    scoreVal.style.color = fb.color;
+    rankComment.textContent = fb.text;
+    peakVal.textContent = peakScore.toFixed(1);
+
+    gaugeFill.style.width = `${Math.max(0, Math.min(100, smoothScore))}%`;
+    gaugeFill.style.backgroundColor = fb.color;
+    gaugePeak.style.left = `${Math.max(0, Math.min(100, peakScore))}%`;
+
+    if (delta !== null) {
+      const sign = delta >= 0 ? "+" : "";
+      deltaBadge.textContent = `基準比 ${sign}${delta.toFixed(1)}`;
+      deltaBadge.className = delta >= 2 ? "up" : (delta <= -3 ? "down" : "");
+    }
+  }
+
+  // 3Dトーラス描画（回転をゆっくりにして安定度を見やすく）
+  const tau = estimateTau(timeData);
+  let maxAmp = 0.01;
+  for (let i = 0; i < 600; i++) {
+    if (Math.abs(timeData[i]) > maxAmp) maxAmp = Math.abs(timeData[i]);
+  }
+  const scale = 195 / maxAmp;
+  rotationAngle += 0.008;
+  const cosA = Math.cos(rotationAngle);
+  const sinA = Math.sin(rotationAngle);
+
+  ctx.beginPath();
+  ctx.lineWidth = (delta !== null && delta >= 8) ? 3.2 : (smoothScore >= 72 ? 2.6 : 1.7);
+  ctx.strokeStyle = fb.color;
+  ctx.shadowBlur = (delta !== null && delta >= 8) ? 18 : 8;
+  ctx.shadowColor = fb.color;
+
+  const limit = 700;
+  for (let i = 0; i < limit; i++) {
+    const x = timeData[i] * scale;
+    const y = timeData[i + tau] * scale;
+    const z = timeData[i + tau * 2] * scale;
+
+    const rotX = x * cosA - z * sinA;
+    const rotZ = x * sinA + z * cosA;
+    const perspective = 450 / (450 + rotZ);
+
+    const screenX = cx + rotX * perspective;
+    const screenY = cy + y * perspective;
+
+    if (i === 0) ctx.moveTo(screenX, screenY);
+    else ctx.lineTo(screenX, screenY);
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+}
+
+// 基準リセットボタン
+calibBtn.addEventListener('click', () => {
+  if (smoothScore > 30) {
+    baselineScore = smoothScore;
+    calibSamples = [];
+    gaugeBaseline.style.left = `${Math.max(5, Math.min(95, baselineScore))}%`;
+    deltaBadge.textContent = "基準更新完了！";
+    deltaBadge.className = "up";
+  } else {
+    baselineScore = null;
+    calibSamples = [];
+    deltaBadge.textContent = "次の声で計測します";
+    deltaBadge.className = "";
+  }
+});
+
+// マイクのオン／オフ
+micBtn.addEventListener('click', async () => {
+  if (isMicRunning) {
+    if (micStream) micStream.getTracks().forEach(t => t.stop());
+    cancelAnimationFrame(animId);
+    isMicRunning = false;
+    micBtn.textContent = "🎤 リアルタイムマイク計測スタート";
+    micBtn.classList.remove('active');
+    return;
+  }
+
+  try {
+    initAudioContext();
+    audioPlayer.pause();
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false
+      }
+    });
+    const source = audioCtx.createMediaStreamSource(micStream);
+    source.connect(analyser);
+
+    isMicRunning = true;
+    resetStats();
+    micBtn.textContent = "⏹ 計測をストップする";
+    micBtn.classList.add('active');
+    animId = requestAnimationFrame(renderLoop);
+  } catch (err) {
+    alert("マイクの使用が許可されませんでした。ブラウザの設定でマイクを許可してください。");
+  }
+});
+
+// 録音ファイルの読み込みと再生
+fileInput.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  if (isMicRunning && micStream) {
+    micStream.getTracks().forEach(t => t.stop());
+    isMicRunning = false;
+    micBtn.textContent = "🎤 リアルタイムマイク計測スタート";
+    micBtn.classList.remove('active');
+  }
+
+  initAudioContext();
+  const url = URL.createObjectURL(file);
+  audioPlayer.src = url;
+  audioPlayer.style.display = "block";
+
+  if (!fileSource) {
+    fileSource = audioCtx.createMediaElementSource(audioPlayer);
+    fileSource.connect(analyser);
+    analyser.connect(audioCtx.destination);
+  }
+
+  resetStats();
+  audioPlayer.play();
+  cancelAnimationFrame(animId);
+  animId = requestAnimationFrame(renderLoop);
+});
+</script>
+</body>
+</html>
